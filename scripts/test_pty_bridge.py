@@ -227,6 +227,14 @@ class BridgeLifecycleTests(unittest.TestCase):
         self.ready()
         self.assertEqual(self.info["size"], [35, 120])
 
+    def test_resize_queued_during_startup_wins_over_initial_size(self):
+        # Reading the line ensures the preceding resize has reached the PTY.
+        proc = self.start("read -r marker && stty size > actual-size", cols=80, rows=24)
+        proc.stdin.write(b"\x00RESIZE:71:51\nready\n")
+        proc.stdin.flush()
+        self.assertEqual(proc.wait(timeout=4), 0)
+        self.assertEqual((self.root / "actual-size").read_text().split(), ["51", "71"])
+
     def test_failed_command_returns_failure(self):
         proc = self.start("agent-cli-nonexistent-test-command")
         self.assertNotEqual(proc.wait(timeout=4), 0)

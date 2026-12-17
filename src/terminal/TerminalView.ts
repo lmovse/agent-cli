@@ -57,7 +57,6 @@ export class TerminalView extends ItemView {
     this.contentEl.classList.add('agent-terminal-container');
 
     this.createTerminal();
-    this.trackActiveFile();
     await this.startAgent();
   }
 
@@ -70,7 +69,11 @@ export class TerminalView extends ItemView {
   }
 
   override onResize(): void {
-    // Terminal will resize automatically via ResizeObserver
+    if (this.closed) return;
+    const pane = this.terminal?.element?.parentElement;
+    // Obsidian can open a tab before the sidebar has a measurable size.
+    if (!pane?.clientWidth || !pane.clientHeight) return;
+    this.fitAddon.fit();
   }
 
   private getAgentName(agentId: AgentType): string {
@@ -108,7 +111,7 @@ export class TerminalView extends ItemView {
     this.fitAddon = new FitAddon();
     this.terminal.loadAddon(this.fitAddon);
     this.terminal.open(terminalContainer);
-    this.fitAddon.fit();
+    this.onResize();
 
     // Clear any uninitialized buffer content (fixes W issue)
     this.terminal.clear();
@@ -123,12 +126,14 @@ export class TerminalView extends ItemView {
       this.sendResizeToProcess(cols, rows);
     });
 
-    // Resize observer to adjust terminal size using fit addon
-    this.resizeObserver = new ResizeObserver(() => {
-      this.fitAddon.fit();
+    // A hidden tab may become active before ResizeObserver delivers its new size.
+    const activeEvent = this.app.workspace.on('active-leaf-change', leaf => {
+      if (leaf === this.leaf) this.onResize();
     });
+    this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(terminalContainer);
     this.cleanupCallbacks.push(() => {
+      this.app.workspace.offref(activeEvent);
       this.resizeObserver?.disconnect();
     });
 
@@ -166,16 +171,6 @@ export class TerminalView extends ItemView {
     if (this.agentProcess && this.agentProcess.stdin) {
       this.agentProcess.stdin.write(`\x00RESIZE:${cols}:${rows}\n`);
     }
-  }
-
-  private trackActiveFile(): void {
-    const callback = () => {
-      // File tracking handled in initializeContext
-    };
-    this.app.workspace.on('active-leaf-change', callback);
-    this.cleanupCallbacks.push(() => {
-      this.app.workspace.off('active-leaf-change', callback);
-    });
   }
 
   async sendCurrentFile(): Promise<void> {
@@ -350,7 +345,7 @@ export class TerminalView extends ItemView {
       this.terminal.options.fontSize = this.settings.terminalFontSize;
       this.terminal.options.fontFamily = this.settings.terminalFontFamily;
       // Re-fit after font size changes
-      this.fitAddon.fit();
+      this.onResize();
     }
   }
 }

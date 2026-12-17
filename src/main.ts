@@ -146,7 +146,8 @@ export default class AgentCLIPlugin extends Plugin {
     }
 
     if (leaf) {
-      workspace.revealLeaf(leaf);
+      await workspace.revealLeaf(leaf);
+      if (leaf.view instanceof TerminalView) leaf.view.onResize();
     }
   }
 

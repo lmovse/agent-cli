@@ -95,16 +95,26 @@ def main():
     os.chdir(cwd)
     if not running:
         return
+    # The child must set the initial size before the parent applies any resize
+    # already queued while the sidebar was opening. Closing the pipe signals EOF.
+    ready_read, ready_write = os.pipe()
     pid, pty_fd = pty.fork()
     if pid == 0:
+        os.close(ready_read)
         for signum in shutdown_signals:
             signal.signal(signum, signal.SIG_DFL)
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        os.close(ready_write)
         # One command per session: stdin is never evaluated by a fallback shell.
         os.execvp("/bin/zsh", ["/bin/zsh", "-i", "-c", agent_command])
 
+    os.close(ready_write)
     sel = selectors.DefaultSelector()
     try:
+        try:
+            os.read(ready_read, 1)
+        finally:
+            os.close(ready_read)
         sel.register(pty_fd, selectors.EVENT_READ)
         sel.register(sys.stdin.fileno(), selectors.EVENT_READ)
         if not running:

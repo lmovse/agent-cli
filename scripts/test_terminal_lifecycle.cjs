@@ -2,6 +2,22 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { loadModule, setupTerminal } = require('./test_helpers.cjs');
 
+test('revealing a hidden terminal refits before the next ResizeObserver delivery', async () => {
+  const { view } = setupTerminal();
+  const pane = { clientWidth: 0, clientHeight: 0 };
+  view.terminal.element = { parentElement: pane };
+  const sizes = [];
+  view.fitAddon.fit = () => sizes.push([pane.clientWidth, pane.clientHeight]);
+  view.onResize();
+  assert.deepEqual(sizes, [], 'a collapsed pane should not shrink the PTY');
+  Object.assign(pane, { clientWidth: 614, clientHeight: 829 });
+  view.onResize();
+  assert.deepEqual(sizes, [[614, 829]]);
+  await view.onClose();
+  view.onResize();
+  assert.equal(sizes.length, 1);
+});
+
 test('a late exit from the old bridge cannot clear the restarted bridge', async () => {
   const { view, children, writes } = setupTerminal();
   await view.startAgent();
