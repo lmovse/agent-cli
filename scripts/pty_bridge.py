@@ -105,8 +105,11 @@ def main():
             signal.signal(signum, signal.SIG_DFL)
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         os.close(ready_write)
-        # One command per session: stdin is never evaluated by a fallback shell.
-        os.execvp("/bin/zsh", ["/bin/zsh", "-i", "-c", agent_command])
+        # A shell gets a new PTY so pending agent input cannot become shell commands.
+        args = ["/bin/zsh", "-i"]
+        if agent_command:
+            args.extend(["-c", agent_command])
+        os.execvp(args[0], args)
 
     os.close(ready_write)
     sel = selectors.DefaultSelector()

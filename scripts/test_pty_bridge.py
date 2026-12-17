@@ -71,7 +71,8 @@ class BridgeLifecycleTests(unittest.TestCase):
 
     def start(self, command=None, cols=80, rows=24):
         proc = subprocess.Popen(
-            [sys.executable, str(BRIDGE), str(self.root), command or self.command(), str(cols), str(rows)],
+            [sys.executable, str(BRIDGE), str(self.root), self.command() if command is None else command,
+             str(cols), str(rows)],
             stdin=subprocess.PIPE, stdout=self.log, stderr=self.log, env=self.env,
         )
         self.processes.append(proc)
@@ -128,6 +129,17 @@ class BridgeLifecycleTests(unittest.TestCase):
     def test_shell_exit_stops_bridge(self):
         proc = self.start("exit")
         self.assertEqual(proc.wait(timeout=4), 0)
+
+    def test_interactive_shell_accepts_commands_and_stops_on_host_close(self):
+        proc = self.start("", cols=91, rows=38)
+        proc.stdin.write(b"echo $$ > shell.pid; stty size > shell.size\r")
+        proc.stdin.flush()
+        size = self.root / "shell.size"
+        self.assertTrue(wait_until(lambda: size.exists() and size.read_text().split() == ["38", "91"]))
+        shell_pid = int((self.root / "shell.pid").read_text())
+        proc.stdin.close()
+        self.assertEqual(proc.wait(timeout=4), 0)
+        self.assertTrue(wait_until(lambda: not alive(shell_pid)))
 
     def test_sigterm_stops_shell_and_stubborn_agent(self):
         proc = self.start(self.command(ignore=True))

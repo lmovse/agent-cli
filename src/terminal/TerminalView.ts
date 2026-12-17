@@ -14,7 +14,7 @@ export class TerminalView extends ItemView {
   private fitAddon: FitAddon;
   private agentProcess: cp.ChildProcess | null = null;
   private outputProcess: cp.ChildProcess | null = null;
-  private acceptingInput = false;
+  private acceptingAgentInput = false;
   private closed = false;
   private agentStartup: Promise<void> = Promise.resolve();
   private currentAgent: AgentType;
@@ -183,16 +183,18 @@ export class TerminalView extends ItemView {
     }
 
     // Send vault-relative path to terminal (no notification)
-    if (this.acceptingInput && this.agentProcess?.stdin) {
+    if (this.acceptingAgentInput && this.agentProcess?.stdin) {
       this.agentProcess.stdin.write(`@${activeFile.path} `);
+    } else {
+      new Notice('Use Restart Agent before sending a file.', 3000);
     }
   }
 
   async sendToAgent(text: string): Promise<void> {
     await this.agentStartup;
     if (this.closed) return;
-    if (!this.acceptingInput || !this.agentProcess) {
-      this.terminal.writeln('\x1b[31m⚠️ Agent process not running. Please restart.\x1b[0m');
+    if (!this.acceptingAgentInput || !this.agentProcess) {
+      new Notice('Use Restart Agent before sending a selection.', 3000);
       return;
     }
 
@@ -235,15 +237,20 @@ export class TerminalView extends ItemView {
       this.terminal.writeln('Set an agent command in settings before starting.');
       return;
     }
+    await this.startSession(agentConfig.command, agentConfig.name);
+  }
 
+  private async startSession(command: string | null, name: string): Promise<void> {
+    if (this.closed) return;
+    const isShell = command === null;
     try {
       const vaultCwd = (this.app.vault.adapter as any).basePath || this.app.vault.getRoot().path;
       const agentProcess = spawnAgentProcess(
-        agentConfig.command, vaultCwd, this.terminal.cols, this.terminal.rows,
+        command, vaultCwd, this.terminal.cols, this.terminal.rows,
       );
       this.agentProcess = agentProcess;
       this.outputProcess = agentProcess;
-      this.acceptingInput = false;
+      this.acceptingAgentInput = false;
       const stdoutDecoder = new StringDecoder('utf8');
       const stderrDecoder = new StringDecoder('utf8');
       const writeOutput = (text: string): void => {
@@ -262,7 +269,7 @@ export class TerminalView extends ItemView {
       agentProcess.on('exit', () => {
         if (this.agentProcess !== agentProcess) return;
         this.agentProcess = null;
-        this.acceptingInput = false;
+        this.acceptingAgentInput = false;
         this.clearLoadingIndicator();
       });
       agentProcess.on('close', (code: number | null) => {
@@ -271,17 +278,22 @@ export class TerminalView extends ItemView {
         writeOutput(stderrDecoder.end());
         this.outputProcess = null;
         if (this.agentProcess === agentProcess) this.agentProcess = null;
-        this.acceptingInput = false;
+        this.acceptingAgentInput = false;
         this.clearLoadingIndicator();
-        if (code !== 0 && code !== null) {
-          this.terminal.writeln(`\r\n\x1b[33mAgent process exited with code ${code}\x1b[0m`);
+        if (!isShell && (code === 0 || code === 130)) {
+          this.terminal.writeln('\r\n\x1b[0m\x1b[?25hAgent exited. Opening zsh…');
+          void this.startSession(null, 'zsh');
+        } else {
+          const status = code === null ? '' : ` with code ${code}`;
+          this.terminal.writeln(`\r\n\x1b[0m${name} exited${status}. Use Restart Agent to reconnect.`);
         }
       });
 
       this.agentStartup = new Promise<void>((resolve) => {
         agentProcess.once('spawn', () => {
           if (this.agentProcess === agentProcess) {
-            this.acceptingInput = true;
+            // Keyboard input goes to either session. Obsidian commands only target agents.
+            this.acceptingAgentInput = !isShell;
             this.clearLoadingIndicator();
           }
           resolve();
@@ -289,22 +301,22 @@ export class TerminalView extends ItemView {
         agentProcess.on('error', (error: Error) => {
           if (this.outputProcess === agentProcess) {
             this.agentProcess = null;
-            this.acceptingInput = false;
+            this.acceptingAgentInput = false;
             this.clearLoadingIndicator();
-            this.terminal.writeln(`Failed to start ${agentConfig.name}: ${error.message}`);
+            this.terminal.writeln(`Failed to start ${name}: ${error.message}`);
           }
           resolve();
         });
       });
       await this.agentStartup;
-      if (this.agentProcess !== agentProcess || !this.acceptingInput) return;
+      if (this.agentProcess !== agentProcess || !this.acceptingAgentInput) return;
       if (this.settings.welcomeMessage) this.terminal.writeln(this.settings.welcomeMessage);
       if (this.settings.autoSendCurrentFile && this.app.workspace.getActiveFile()) {
         await this.sendCurrentFile();
       }
     } catch (error) {
       this.stopAgent();
-      this.terminal.writeln(`Failed to start ${agentConfig.name}: ${(error as Error).message}`);
+      this.terminal.writeln(`Failed to start ${name}: ${(error as Error).message}`);
     }
   }
 
@@ -312,7 +324,7 @@ export class TerminalView extends ItemView {
     const agentProcess = this.agentProcess || this.outputProcess;
     this.agentProcess = null;
     this.outputProcess = null;
-    this.acceptingInput = false;
+    this.acceptingAgentInput = false;
     this.clearLoadingIndicator();
     if (agentProcess) stopAgentProcess(agentProcess);
   }

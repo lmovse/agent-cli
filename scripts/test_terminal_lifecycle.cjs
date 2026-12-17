@@ -120,6 +120,51 @@ test('natural exit drains final stdout and stderr until close', async () => {
   children[0].emit('close', 1);
   assert.ok(writes.join('').includes('last result'));
   assert.ok(writes.join('').includes('last error details'));
+  assert.equal(children.length, 1, 'a failed command must not drop into a shell');
+});
+
+test('clean agent exit opens a fresh shell for keyboard input only, after draining output', async () => {
+  const { view, children, writes, settings } = setupTerminal();
+  settings.autoSendCurrentFile = true;
+  view.app.workspace.getActiveFile = () => ({ path: 'Project Notes.md' });
+  await view.startAgent();
+  const agent = children[0];
+  const pending = view.sendToAgent('queued selection');
+  agent.emit('exit', 0);
+  agent.stdout.emit('data', Buffer.from('Session ID: example'));
+  assert.equal(children.length, 1);
+  agent.emit('close', 0);
+  await pending;
+  await view.agentStartup;
+  assert.equal(children.length, 2);
+  const shell = children[1];
+  assert.ok(writes.join('').includes('Session ID: example'));
+  await view.sendCurrentFile();
+  await view.sendToAgent('selection after exit');
+  assert.deepEqual(shell.inputs, []);
+  view.sendToProcess('pwd\r');
+  view.sendResizeToProcess(88, 39);
+  assert.deepEqual(shell.inputs, ['pwd\r', '\x00RESIZE:88:39\n']);
+  shell.emit('exit', 0);
+  shell.emit('close', 0);
+  assert.equal(children.length, 2, 'exit in zsh must not spawn another shell');
+  assert.ok(writes.join('').includes('Restart Agent'));
+});
+
+test('interrupt opens a shell, but restart and view closure never reopen one', async () => {
+  const { view, children } = setupTerminal();
+  await view.startAgent();
+  children[0].emit('exit', 130);
+  children[0].emit('close', 130);
+  await view.agentStartup;
+  assert.equal(children.length, 2);
+  await view.restartAgent();
+  assert.deepEqual(children[1].signals, ['SIGTERM']);
+  children[1].emit('close', 0);
+  assert.equal(children.length, 3);
+  await view.onClose();
+  children[2].emit('close', 0);
+  assert.equal(children.length, 3);
 });
 
 test('disabled defaults fall back and no enabled agent starts no process', async () => {
