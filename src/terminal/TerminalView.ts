@@ -52,8 +52,9 @@ export class TerminalView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.closed = false;
-    this.containerEl.empty();
-    this.containerEl.classList.add('agent-terminal-container');
+    // Keep Obsidian's leaf, header and view-content so the theme can style them.
+    this.contentEl.empty();
+    this.contentEl.classList.add('agent-terminal-container');
 
     this.createTerminal();
     this.trackActiveFile();
@@ -76,23 +77,19 @@ export class TerminalView extends ItemView {
     return this.settings.agents[agentId]?.name || agentId;
   }
 
-  private getCurrentTheme(): { background: string; foreground: string; cursor: string } {
-    const isDarkTheme = document.body.classList.contains('theme-dark');
-    return isDarkTheme
-      ? {
-        background: '#1e1e1e',
-        foreground: '#d4d4d4',
-        cursor: '#d4d4d4',
-      }
-      : {
-        background: '#ffffff',
-        foreground: '#333333',
-        cursor: '#333333',
-      };
+  private getCurrentTheme() {
+    const style = getComputedStyle(this.contentEl);
+    const background = style.getPropertyValue('--background-primary').trim();
+    return {
+      background,
+      foreground: style.color,
+      cursor: style.color,
+      cursorAccent: background,
+    };
   }
 
   private createTerminal(): void {
-    const terminalContainer = this.containerEl.createDiv({ cls: 'terminal-wrapper' });
+    const terminalContainer = this.contentEl.createDiv({ cls: 'terminal-wrapper' });
 
     // Use default rows, fit addon will adjust automatically
     this.terminal = new Terminal({
@@ -135,17 +132,18 @@ export class TerminalView extends ItemView {
       this.resizeObserver?.disconnect();
     });
 
-    // Listen for theme changes
-    const themeObserver = new MutationObserver(() => {
-      if (this.terminal) {
-        this.terminal.options.theme = this.getCurrentTheme();
-      }
-    });
-    themeObserver.observe(document.body, {
+    // Theme stylesheets can change without switching between light and dark.
+    const syncTheme = () => {
+      this.terminal.options.theme = this.getCurrentTheme();
+    };
+    const themeEvent = this.app.workspace.on('css-change', syncTheme);
+    const themeObserver = new MutationObserver(syncTheme);
+    themeObserver.observe(this.contentEl.ownerDocument.body, {
       attributes: true,
       attributeFilter: ['class'],
     });
     this.cleanupCallbacks.push(() => {
+      this.app.workspace.offref(themeEvent);
       themeObserver.disconnect();
     });
 

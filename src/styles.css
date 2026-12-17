@@ -86,13 +86,42 @@
     opacity: 1 !important;
 }
 
-/* Container */
-.agent-terminal-container {
-  height: 100%;
+/* Keep the native view's bottom inset clear of Obsidian's floating status bar. */
+.workspace-leaf-content[data-type="agent-terminal-view"] > .view-content.agent-terminal-container {
   display: flex;
   flex-direction: column;
-  background-color: var(--background-primary);
+  min-height: 0;
+  padding-inline: var(--size-4-2);
+  padding-top: var(--size-4-2);
+  color: var(--text-normal);
   overflow: hidden;
+}
+
+/* Maple applies its cards to the editor only. The editor already supplies the inner gap. */
+body.app-layout-card:not(.is-mobile, .color-highlight-only)
+  :is(.mod-left-split, .mod-right-split) .workspace-leaf-content[data-type="agent-terminal-view"] {
+  width: auto;
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  margin-bottom: var(--app-layout-spacing);
+  border-radius: var(--radius-m);
+  background-color: var(--bg-editor);
+}
+
+body.app-layout-card:not(.is-mobile, .color-highlight-only)
+  .mod-right-split .workspace-leaf-content[data-type="agent-terminal-view"] {
+  margin-right: var(--app-layout-spacing);
+}
+
+body.app-layout-card:not(.is-mobile, .color-highlight-only)
+  .mod-left-split .workspace-leaf-content[data-type="agent-terminal-view"] {
+  margin-left: var(--app-layout-spacing);
+}
+
+body.app-layout-card.app-layout-card-border:not(.is-mobile, .color-highlight-only)
+  :is(.mod-left-split, .mod-right-split) .workspace-leaf-content[data-type="agent-terminal-view"] {
+  border: 1px solid var(--background-modifier-border);
 }
 
 /* Header */
@@ -142,32 +171,25 @@
   color: var(--text-success);
 }
 
-/* Terminal wrapper */
-.terminal-wrapper {
+/* FitAddon measures this box, so keep padding on the outer view. */
+.agent-terminal-container > .terminal-wrapper {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
-  padding: 8px;
-  background-color: var(--background-primary);
 }
 
-.terminal-wrapper .xterm {
+.agent-terminal-container .xterm {
   height: 100%;
 }
 
-/* Selection styling - ensure text is visible when selected */
-.terminal-wrapper .xterm .xterm-screen canvas::selection {
-  background-color: #264f78 !important;
-  color: #ffffff !important;
+/* xterm sets an inline background. Let the host paint translucent cards once. */
+.agent-terminal-container .xterm .xterm-viewport {
+  background-color: transparent !important;
 }
 
-.terminal-wrapper .xterm-selection div {
-  background-color: rgba(38, 79, 120, 0.8) !important;
-  color: #ffffff !important;
-}
-
-/* Ensure selection overlay has proper contrast */
-.terminal-wrapper .xterm-selection {
-  background-color: rgba(38, 79, 120, 0.5) !important;
+.agent-terminal-container .xterm-selection div {
+  background-color: var(--text-selection) !important;
 }
 
 /* Settings panel styles */
